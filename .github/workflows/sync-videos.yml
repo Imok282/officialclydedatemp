@@ -1,0 +1,112 @@
+name: Universal Video Sync to Drive
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Optional: one or more URLs (space-separated) to download now"
+        required: false
+        default: ""
+      folder:
+        description: "Optional: subfolder name in Drive (blank = auto-sort by site)"
+        required: false
+        default: ""
+      max_height:
+        description: "Max video resolution (e.g. 1080 or 720)"
+        required: false
+        default: "1080"
+  schedule:
+    - cron: "0 */6 * * *"
+
+env:
+  DRIVE_FOLDER: "Clyde data videos"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg rclone
+          python3 -m pip install -q -U yt-dlp
+
+      - name: Configure rclone and optional cookies
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          COOKIES_TXT: ${{ secrets.COOKIES_TXT }}
+        run: |
+          mkdir -p ~/.config/rclone downloads
+          printf "%s\n" "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          if [ -n "$COOKIES_TXT" ]; then
+            printf "%s\n" "$COOKIES_TXT" > cookies.txt
+          fi
+
+      - name: Pull archive and links queue from Drive
+        run: |
+          rclone copy "gdrive:${DRIVE_FOLDER}/archive.txt" . || true
+          rclone copy "gdrive:${DRIVE_FOLDER}/links.txt" . --drive-export-formats txt || true
+          touch archive.txt links.txt
+          sed -i '1s/^\xEF\xBB\xBF//' links.txt
+          sed -i 's/\r$//' links.txt
+
+      - name: Download and stream-upload videos to Drive
+        env:
+          MANUAL_URLS: ${{ inputs.urls || '' }}
+          MANUAL_FOLDER: ${{ inputs.folder || '' }}
+          MAX_HEIGHT: ${{ inputs.max_height || '1080' }}
+        run: |
+          COOKIE_FLAG=""
+          if [ -f cookies.txt ]; then
+            COOKIE_FLAG="--cookies cookies.txt"
+          fi
+
+          download_target() {
+            local folder="$1"
+            local url="$2"
+            [ -z "$url" ] && return
+
+            if [ -n "$folder" ]; then
+              DEST="gdrive:${DRIVE_FOLDER}/${folder}"
+            else
+              DEST="gdrive:${DRIVE_FOLDER}/%(extractor_key)s"
+            fi
+
+            echo "=== Downloading: $url -> $DEST ==="
+            yt-dlp $COOKIE_FLAG \
+              --download-archive archive.txt \
+              --ignore-errors \
+              --no-overwrites \
+              --sleep-interval 3 \
+              --max-sleep-interval 8 \
+              -f "bv*[height<=${MAX_HEIGHT}]+ba/b[height<=${MAX_HEIGHT}]/best" \
+              --merge-output-format mp4 \
+              -o "downloads/%(upload_date>%Y-%m-%d|NA)s - %(title).100s [%(id)s].%(ext)s" \
+              --exec "after_move:rclone move %(filepath)q \"${DEST}\" --drive-chunk-size 64M && rclone copy archive.txt \"gdrive:${DRIVE_FOLDER}\"" \
+              "$url" || true
+          }
+
+          if [ -n "$MANUAL_URLS" ]; then
+            for u in $MANUAL_URLS; do
+              download_target "$MANUAL_FOLDER" "$u"
+            done
+          fi
+
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+            [[ -z "$line" || "$line" == \#* ]] && continue
+            if [[ "$line" == *"|"* ]]; then
+              f="$(echo "${line%%|*}" | xargs)"
+              u="$(echo "${line#*|}" | xargs)"
+              download_target "$f" "$u"
+            else
+              download_target "" "$line"
+            fi
+          done < links.txt
+
+      - name: Save final archive to Drive
+        if: always()
+        run: |
+          rclone copy archive.txt "gdrive:${DRIVE_FOLDER}" || true
