@@ -76,6 +76,7 @@ jobs:
 
             echo "=== Downloading: $url ==="
             yt-dlp $COOKIE_FLAG \
+              --js-runtimes node \
               --download-archive archive.txt \
               --ignore-errors \
               --no-overwrites \
