@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg rclone
-          python3 -m pip install -q -U yt-dlp
+          python3 -m pip install -q -U "yt-dlp[default]"
 
       - name: Configure rclone and optional cookies
         env:
@@ -77,6 +77,7 @@ jobs:
             echo "=== Downloading: $url ==="
             yt-dlp $COOKIE_FLAG \
               --js-runtimes node \
+              --remote-components ejs:github \
               --download-archive archive.txt \
               --ignore-errors \
               --no-overwrites \
