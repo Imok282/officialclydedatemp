@@ -69,12 +69,12 @@ jobs:
             [ -z "$url" ] && return
 
             if [ -n "$folder" ]; then
-              DEST="dropbox:${DROPBOX_FOLDER}/${folder}"
+              EXEC_CMD="after_move:rclone move %(filepath)q \"dropbox:${DROPBOX_FOLDER}/${folder}\" --dropbox-chunk-size 64M && rclone copy archive.txt \"dropbox:${DROPBOX_FOLDER}\""
             else
-              DEST="dropbox:${DROPBOX_FOLDER}/%(extractor_key)s"
+              EXEC_CMD="after_move:bash -c 'rclone move \"\$1\" \"dropbox:${DROPBOX_FOLDER}/\$2\" --dropbox-chunk-size 64M && rclone copy archive.txt \"dropbox:${DROPBOX_FOLDER}\"' _ %(filepath)q %(extractor_key)q"
             fi
 
-            echo "=== Downloading: $url -> $DEST ==="
+            echo "=== Downloading: $url ==="
             yt-dlp $COOKIE_FLAG \
               --download-archive archive.txt \
               --ignore-errors \
@@ -84,7 +84,7 @@ jobs:
               -f "bv*[height<=${MAX_HEIGHT}]+ba/b[height<=${MAX_HEIGHT}]/best" \
               --merge-output-format mp4 \
               -o "downloads/%(upload_date>%Y-%m-%d|NA)s - %(title).100s [%(id)s].%(ext)s" \
-              --exec "after_move:rclone move %(filepath)q \"${DEST}\" --dropbox-chunk-size 64M && rclone copy archive.txt \"dropbox:${DROPBOX_FOLDER}\"" \
+              --exec "$EXEC_CMD" \
               "$url" || true
           }
 
