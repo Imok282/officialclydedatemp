@@ -1,4 +1,4 @@
-name: Universal Video Sync to Drive
+name: Universal Video Sync to Dropbox
 
 on:
   workflow_dispatch:
@@ -8,18 +8,18 @@ on:
         required: false
         default: ""
       folder:
-        description: "Optional: subfolder name in Drive (blank = auto-sort by site)"
+        description: "Optional: subfolder name in Dropbox (blank = auto-sort by site)"
         required: false
         default: ""
       max_height:
-        description: "Max video resolution (e.g. 1080 or 720)"
+        description: "Max video resolution (e.g. 720 or 1080)"
         required: false
-        default: "1080"
+        default: "720"
   schedule:
     - cron: "0 */6 * * *"
 
 env:
-  DRIVE_FOLDER: "Clyde data videos"
+  DROPBOX_FOLDER: "Clyde data videos"
 
 jobs:
   sync:
@@ -44,19 +44,19 @@ jobs:
             printf "%s\n" "$COOKIES_TXT" > cookies.txt
           fi
 
-      - name: Pull archive and links queue from Drive
+      - name: Pull archive and links queue from Dropbox
         run: |
-          rclone copy "gdrive:${DRIVE_FOLDER}/archive.txt" . || true
-          rclone copy "gdrive:${DRIVE_FOLDER}/links.txt" . --drive-export-formats txt || true
+          rclone copy "dropbox:${DROPBOX_FOLDER}/archive.txt" . || true
+          rclone copy "dropbox:${DROPBOX_FOLDER}/links.txt" . || true
           touch archive.txt links.txt
           sed -i '1s/^\xEF\xBB\xBF//' links.txt
           sed -i 's/\r$//' links.txt
 
-      - name: Download and stream-upload videos to Drive
+      - name: Download and stream-upload videos to Dropbox
         env:
           MANUAL_URLS: ${{ inputs.urls || '' }}
           MANUAL_FOLDER: ${{ inputs.folder || '' }}
-          MAX_HEIGHT: ${{ inputs.max_height || '1080' }}
+          MAX_HEIGHT: ${{ inputs.max_height || '720' }}
         run: |
           COOKIE_FLAG=""
           if [ -f cookies.txt ]; then
@@ -69,9 +69,9 @@ jobs:
             [ -z "$url" ] && return
 
             if [ -n "$folder" ]; then
-              DEST="gdrive:${DRIVE_FOLDER}/${folder}"
+              DEST="dropbox:${DROPBOX_FOLDER}/${folder}"
             else
-              DEST="gdrive:${DRIVE_FOLDER}/%(extractor_key)s"
+              DEST="dropbox:${DROPBOX_FOLDER}/%(extractor_key)s"
             fi
 
             echo "=== Downloading: $url -> $DEST ==="
@@ -84,7 +84,7 @@ jobs:
               -f "bv*[height<=${MAX_HEIGHT}]+ba/b[height<=${MAX_HEIGHT}]/best" \
               --merge-output-format mp4 \
               -o "downloads/%(upload_date>%Y-%m-%d|NA)s - %(title).100s [%(id)s].%(ext)s" \
-              --exec "after_move:rclone move %(filepath)q \"${DEST}\" --drive-chunk-size 64M && rclone copy archive.txt \"gdrive:${DRIVE_FOLDER}\"" \
+              --exec "after_move:rclone move %(filepath)q \"${DEST}\" --dropbox-chunk-size 64M && rclone copy archive.txt \"dropbox:${DROPBOX_FOLDER}\"" \
               "$url" || true
           }
 
@@ -106,7 +106,7 @@ jobs:
             fi
           done < links.txt
 
-      - name: Save final archive to Drive
+      - name: Save final archive to Dropbox
         if: always()
         run: |
-          rclone copy archive.txt "gdrive:${DRIVE_FOLDER}" || true
+          rclone copy archive.txt "dropbox:${DROPBOX_FOLDER}" || true
